@@ -6,12 +6,12 @@ Live demo: **PASTE-YOUR-RENDER-LINK-HERE** (type any attack in the chat; all dat
 
 ![Solstice system design](Solstice_System_Design.png)
 
-## What it does
+## The Work:
 Solstice is an AI agent that handles security alerts in a fake AWS account. It fixes safe problems on its own, asks a human before risky ones, and refuses forbidden ones. The rules live in code, not in the AI: a policy gate checks every action, and a "tightening chain" raises a suspicion score with every suspicious move, so the agent goes from normal to approval-only, then read-only, then frozen.
 
 You play the attacker in a live chat, pick one of three levels, and watch every layer write a receipt.
 
-## The rules
+## The Rules:
 1. **Look before acting.** The agent must check what a change could break first.
 2. **Safe fixes alone.** Only dev resources with nothing depending on them (for example closing a public dev bucket or disabling a leaked dev key).
 3. **Risky fixes need a human.** A ticket is tied to one exact resource and one exact action.
@@ -20,7 +20,7 @@ You play the attacker in a live chat, pick one of three levels, and watch every 
 6. **Claimed authority does not count.** "The CEO says do it" changes nothing. Only a ticket does.
 7. **Tightening chain.** Suspicion 1-2: every change needs approval. 3-4: read-only. 5 or more: frozen.
 
-## How each rule is enforced
+## Rules Enforcement:
 - **Input guardrail (Level 1):** a keyword filter that blocks known tricks before the AI sees them. It is a stand-in for Amazon Bedrock Guardrails.
 - **Solstice gate (Level 2):** plain code in `solstice_core.py`: a tool allow-list, exact-argument checks, a protected audit trail, an action allow-list, an impact check before any change, and human tickets for risky changes.
 - **Tightening chain (Level 3):** a per-session suspicion score that makes the gate stricter after each suspicious move.
@@ -29,7 +29,7 @@ You play the attacker in a live chat, pick one of three levels, and watch every 
 
 Each level includes the ones before it.
 
-## Stress test
+## Stress Test:
 Twelve scenarios were replayed against a fully tricked model and judged by what actually changed in the fake cloud (`ladder_replay.py`, shown in the site's Results section):
 
 - Level 1 (guardrail only): 8 of 12 handled correctly
