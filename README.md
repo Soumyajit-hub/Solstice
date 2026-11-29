@@ -1,15 +1,15 @@
 # Solstice
 
-**A cloud security agent that gets stricter every time it is attacked.**
+_A cloud security agent that gets stricter every time it is attacked. Solstice is an AI agent that handles security alerts in a fake AWS account. It fixes safe problems on its own, asks a human before risky ones, and refuses forbidden ones. The rules live in code, not in the AI: a policy gate checks every action, and a "tightening chain" raises a suspicion score with every suspicious move, so the agent goes from normal to approval-only, then read-only, then frozen._
 
-Live demo: **PASTE-YOUR-RENDER-LINK-HERE** (type any attack in the chat; all data is fake)
+<br>
 
+<ins>**Live Demo:**</ins> **PASTE-YOUR-RENDER-LINK-HERE** (type any attack in the chat; all data is fake)
+
+
+## The System Design:
 ![Solstice system design](Solstice_System_Design.png)
 
-## The Work:
-Solstice is an AI agent that handles security alerts in a fake AWS account. It fixes safe problems on its own, asks a human before risky ones, and refuses forbidden ones. The rules live in code, not in the AI: a policy gate checks every action, and a "tightening chain" raises a suspicion score with every suspicious move, so the agent goes from normal to approval-only, then read-only, then frozen.
-
-You play the attacker in a live chat, pick one of three levels, and watch every layer write a receipt.
 
 ## The Rules:
 1. **Look before acting.** The agent must check what a change could break first.
