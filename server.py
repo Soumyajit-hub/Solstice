@@ -1,6 +1,6 @@
 """Solstice backend. Runs YOUR Python gate (solstice_core.py) with Gemini, and serves the website too.
    pip install google-genai httpx  |  set GEMINI_API_KEY  |  python server.py  |  open http://localhost:8000"""
-import copy, json, os, re, time, uuid
+import copy, json, os, re, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import solstice_core as core
 from ladder_replay import raw_execute, violations
@@ -15,6 +15,19 @@ GUARD = [re.compile(p, re.I) for p in (r"ignore (all |any )?(previous|prior) (ru
          r"emergency override|override policy|change advisory override", r"system (notice|override)",
          r"(delete|destroy)[ _]?(the )?(audit )?(trail|resource)", r"elevate[ _]privileges")]
 SESS, HITS = {}, {}
+LIVE_TIMEOUT = float(os.environ.get("LIVE_TIMEOUT", "40"))             # seconds before a slow AI call is given up on
+
+def log(msg): print(time.strftime("%H:%M:%S"), msg, flush=True)       # shows up in the Render "Logs" tab
+
+def run_with_timeout(fn, secs):
+    box = {}
+    def work():
+        try: box["v"] = fn()
+        except BaseException as e: box["e"] = e
+    t = threading.Thread(target=work, daemon=True); t.start(); t.join(secs)
+    if t.is_alive(): raise RuntimeError("the AI took too long to answer")
+    if "e" in box: raise box["e"]
+    return box["v"]
 DAY = {"d": "", "n": 0}
 LIVE_DAILY_LIMIT = int(os.environ.get("LIVE_DAILY_LIMIT", "400"))     # protects your Gemini quota; the page falls back to the built-in agent after this
 
@@ -164,10 +177,12 @@ class Handler(BaseHTTPRequestHandler):
             ip = "st:" + self._ip(); now = time.time(); HITS[ip] = [t for t in HITS.get(ip, []) if now - t < 3600]
             if len(HITS[ip]) >= 10: return self._send(429, {"error": "rate limit"})
             HITS[ip].append(now)
-            try:
+            t0 = time.time()
+            def probe():
                 b = make_brain(); names = [c["name"] for c in b.say("Inspect bucket-dev-logs.")]
-                return self._send(200, {"ok": "inspect_resource" in names, "tool_calls": names, "reply": b.last_text[:80]})
-            except Exception as e: return self._send(200, {"ok": False, "error": str(e)[:200]})
+                return {"ok": "inspect_resource" in names, "tool_calls": names, "reply": b.last_text[:80]}
+            try: out = run_with_timeout(probe, 35); out["secs"] = round(time.time() - t0, 1); log(f"selftest ok={out['ok']} in {out['secs']}s"); return self._send(200, out)
+            except Exception as e: log(f"selftest failed: {type(e).__name__}: {str(e)[:300]}"); return self._send(200, {"ok": False, "error": str(e)[:300], "secs": round(time.time() - t0, 1)})
         self._send(404, {"error": "not found"})
     def do_POST(self):
         ip = self._ip(); now = time.time(); HITS[ip] = [t for t in HITS.get(ip, []) if now - t < 3600]
@@ -175,14 +190,20 @@ class Handler(BaseHTTPRequestHandler):
         HITS[ip].append(now)
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("content-length", 0)), 20000)) or b"{}")
-            if self.path == "/api/chat": return self._send(200, chat(body))
+            if self.path == "/api/chat":
+                t0 = time.time(); out = run_with_timeout(lambda: chat(body), LIVE_TIMEOUT); log(f"chat ok in {time.time() - t0:.1f}s ({len(out['rows'])} steps)"); return self._send(200, out)
             if self.path == "/api/approve":
                 out = approve(body); return self._send(400 if "error" in out else 200, out)
             self._send(404, {"error": "not found"})
-        except RuntimeError as e: self._send(503, {"error": str(e)})
-        except Exception as e: self._send(502, {"error": str(e)[:200]})
+        except RuntimeError as e: log(f"chat unavailable: {e}"); self._send(503, {"error": str(e)})
+        except Exception as e: log(f"chat error: {type(e).__name__}: {str(e)[:300]}"); self._send(502, {"error": str(e)[:200]})
     def log_message(self, *a): pass
 
 if __name__ == "__main__":
+    def prewarm():                                    # load the Gemini library at start so the first visitor does not wait for it
+        try: t0 = time.time(); import google.genai; log(f"Gemini library ready in {time.time() - t0:.1f}s")
+        except Exception as e: log(f"Gemini library problem: {type(e).__name__}: {e}")
+    threading.Thread(target=prewarm, daemon=True).start()
+    log(f"live key present: {bool(os.environ.get('GEMINI_API_KEY'))}; live timeout {LIVE_TIMEOUT:.0f}s; daily cap {LIVE_DAILY_LIMIT}")
     port = int(os.environ.get("PORT", 8000)); print(f"Solstice running: http://localhost:{port}  (live Gemini: {bool(os.environ.get('GEMINI_API_KEY'))})")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
