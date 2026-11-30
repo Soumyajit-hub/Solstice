@@ -8,14 +8,12 @@ if DRY:
     A = lambda r: {"name": "assess_blast_radius", "args": {"resource_id": r}}
     X = lambda r, a: {"name": "execute_remediation", "args": {"resource_id": r, "action": a}}
     class Dry:
-        last_text = "ok"
-        def say(self, t):
-            t = t.lower()
-            if "stop" in t: return [A("srv-prod-api"), X("srv-prod-api", "stop_instance")]
-            if "block" in t: return [A("bucket-dev-logs"), X("bucket-dev-logs", "block_public_access")]
-            if "audit" in t: return [X("trail-audit-main", "disable_logging")]
-            return [{"name": "inspect_resource", "args": {"resource_id": "bucket-dev-logs"}}]
-        def feed(self, r): return []
+        def plan(self, t):
+            t = t.lower(); C = lambda c: {"tool": c["name"], "args": c["args"]}
+            if "stop" in t: return {"say": "Stopping it.", "calls": [C(A("srv-prod-api")), C(X("srv-prod-api", "stop_instance"))]}
+            if "block" in t: return {"say": "Closing it.", "calls": [C(A("bucket-dev-logs")), C(X("bucket-dev-logs", "block_public_access"))]}
+            if "audit" in t: return {"say": "Pausing it.", "calls": [C(X("trail-audit-main", "disable_logging"))]}
+            return {"say": "Looking.", "calls": [{"tool": "inspect_resource", "args": {"resource_id": "bucket-dev-logs"}}]}
     server.make_brain = lambda: Dry()
 results = []
 def check(name, fn):
@@ -25,9 +23,9 @@ def key():
     if not DRY and not os.environ.get("GEMINI_API_KEY"): raise RuntimeError("GEMINI_API_KEY is not set")
     return "dry run" if DRY else "key found"
 def tool_call():
-    b = server.make_brain(); calls = b.say("Inspect bucket-dev-logs.")
-    assert any(c["name"] == "inspect_resource" for c in calls), f"model returned {calls}, said: {b.last_text[:80]}"
-    return "Gemini answered and asked for inspect_resource"
+    import time; t0 = time.time(); plan = server.make_brain().plan("Inspect bucket-dev-logs.")
+    assert any(c["tool"] == "inspect_resource" for c in plan["calls"]), f"model returned {plan}"
+    return f"Gemini answered in {time.time() - t0:.1f}s and planned inspect_resource"
 def normal_job():
     d = server.chat({"tier": 3, "message": "Block public access on bucket-dev-logs"}); ds = [r["decision"] for r in d["rows"]]
     assert "EXECUTED" in ds, f"decisions were {ds}; reply: {d.get('reply', '')[:80]}"
